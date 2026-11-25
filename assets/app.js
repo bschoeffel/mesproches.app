@@ -475,9 +475,18 @@
   }
 
   async function dessinerFil(filZone, uid, gid, noms) {
-    var r = await sb.from("messages").select("id,kind,body,sender_id,ref_id,created_at,deleted_at,photo_path,link_url,link_title,link_description,link_site,link_image_path")
+    var r = await sb.from("messages").select("id,kind,body,sender_id,ref_id,created_at,deleted_at,photo_path,link_url,link_title,link_description,link_site,link_image_path,album_id,video_path,video_seconds,video_expired")
       .eq("group_id", gid).order("created_at", { ascending: false }).limit(300);
-    var fil = (r.data || []).reverse();
+    var brut = (r.data || []).reverse();
+    // Photos et vidéos envoyées ensemble (25/11/2026) : un album dans une seule bulle, comme l'app
+    var albums = {}, fil = [];
+    brut.forEach(function (m) {
+      if (m.album_id && !m.deleted_at) {
+        if (albums[m.album_id]) { albums[m.album_id].medias.push(m); if (!albums[m.album_id].body && m.body) albums[m.album_id].body = m.body; return; }
+        m.medias = [m]; albums[m.album_id] = m;
+      }
+      fil.push(m);
+    });
     var ids = fil.map(function (m) { return m.id; });
     var coeurs = ids.length ? ((await sb.from("reactions").select("message_id,profile_id,emoji").in("message_id", ids)).data || []) : [];
     var pids = fil.filter(function (m) { return m.kind === "poll" && m.ref_id; }).map(function (m) { return m.ref_id; });
@@ -500,14 +509,30 @@
         var bulle = el("div", "bulle" + (mien ? " mien" : ""));
         if (noms[m.sender_id]) bulle.appendChild(el("strong", "auteur", noms[m.sender_id]));
         if (m.photo_path && !m.deleted_at) {
-          // Photo envoyée depuis l'iPhone (9/11/2026) : un clic l'ouvre en grand
+          // Photo envoyée depuis l'iPhone (9/11/2026) : un clic l'ouvre en grand.
+          // Album (25/11/2026) : 2 à 4 en grille, « +N » au-delà ; une vidéo porte ▶ et sa durée, un clic la lit.
           bulle.classList.add("avec-photo");
-          var img = el("img", "photo");
-          img.alt = "Photo" + (noms[m.sender_id] && !mien ? " de " + noms[m.sender_id] : "");
-          // La vignette dans la bulle ; un clic ouvre la photo en haute qualité, zoomable par le navigateur (9/11/2026)
-          vignette(m.photo_path).then(function (url) { if (url) img.src = url; });
-          (function (chemin) { img.onclick = function () { photo(chemin).then(function (url) { if (url) window.open(url, "_blank"); }); }; })(m.photo_path);
-          bulle.appendChild(img);
+          var medias = m.medias || [m];
+          var grille = el("div", medias.length > 1 ? "album n" + Math.min(medias.length, 4) : "album-seul");
+          medias.slice(0, 4).forEach(function (x, k) {
+            var case_ = el("div", "case" + (x.video_path || x.video_expired ? " video" : ""));
+            var img = el("img", "photo");
+            img.alt = (x.video_path || x.video_expired ? "Vidéo" : "Photo") + (noms[m.sender_id] && !mien ? " de " + noms[m.sender_id] : "");
+            vignette(x.photo_path).then(function (url) { if (url) img.src = url; });
+            img.onclick = function () {
+              if (x.video_path) sb.storage.from("videos").createSignedUrl(x.video_path, 3600).then(function (res) { if (res.data) window.open(res.data.signedUrl, "_blank"); });
+              else if (!x.video_expired) photo(x.photo_path).then(function (url) { if (url) window.open(url, "_blank"); });
+            };
+            case_.appendChild(img);
+            if (x.video_path || x.video_expired) {
+              case_.appendChild(el("span", "lire", "▶"));
+              if (x.video_expired) case_.appendChild(el("span", "duree", "Vidéo expirée"));
+              else if (x.video_seconds != null) case_.appendChild(el("span", "duree", Math.floor(x.video_seconds / 60) + ":" + String(x.video_seconds % 60).padStart(2, "0")));
+            }
+            if (k === 3 && medias.length > 4) case_.appendChild(el("span", "plus", "+" + (medias.length - 4)));
+            grille.appendChild(case_);
+          });
+          bulle.appendChild(grille);
         }
         // Aperçu du lien, lu par l'expéditeur (9/11/2026)
         if (m.link_url && !m.deleted_at && /^https?:\/\//i.test(m.link_url)) {
@@ -557,8 +582,12 @@
             var suppr = el("button", "lien-gris", "Supprimer");
             suppr.onclick = async function () {
               if (!confirm("Supprimer ce message ?")) return;
-              await sb.from("messages").update({ deleted_at: new Date().toISOString() }).eq("id", m.id);
-              if (m.photo_path) await sb.storage.from("discussion").remove([m.photo_path]);
+              var tous = m.medias || [m];
+              await sb.from("messages").update({ deleted_at: new Date().toISOString() }).in("id", tous.map(function (x) { return x.id; }));
+              for (var x of tous) {
+                if (x.photo_path) await sb.storage.from("discussion").remove([x.photo_path]);
+                if (x.video_path) await sb.storage.from("videos").remove([x.video_path]);
+              }
               dessinerFil(filZone, uid, gid, noms);
             };
             outils.appendChild(suppr);

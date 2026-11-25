@@ -138,3 +138,15 @@ main.app h1 { font-size: 36px; line-height: 1.1; }
 .todo-ajout input:not([type]) { flex: 1; min-width: 140px; border: 0; background: transparent; font: inherit; color: var(--texte); outline: none; }
 .todo-ajout label { font-size: 14px; color: var(--second); white-space: nowrap; }
 .todo-idees { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 16px; border-top: .5px solid var(--sep); }
+
+/* Albums de photos et vidéos (25/11/2026, comme l'app) */
+.album { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 240px; max-width: 100%; }
+.album .case { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 9px; }
+.album.n2 .case { aspect-ratio: 118 / 150; }
+.album .case img.photo, .album-seul .case img.photo { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
+.album-seul .case { position: relative; }
+.case .lire { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%;
+  background: rgba(0,0,0,.5); color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.case .duree { position: absolute; left: 6px; bottom: 4px; color: #fff; font-size: 11px; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,.7); pointer-events: none; }
+.case .plus { position: absolute; inset: 0; background: rgba(0,0,0,.45); color: #fff; font-size: 22px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; pointer-events: none; }
