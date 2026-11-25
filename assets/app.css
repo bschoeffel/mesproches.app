@@ -150,3 +150,11 @@ main.app h1 { font-size: 36px; line-height: 1.1; }
 .case .duree { position: absolute; left: 6px; bottom: 4px; color: #fff; font-size: 11px; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,.7); pointer-events: none; }
 .case .plus { position: absolute; inset: 0; background: rgba(0,0,0,.45); color: #fff; font-size: 22px; font-weight: 700;
   display: flex; align-items: center; justify-content: center; pointer-events: none; }
+
+/* Photo d'une envie et encart « Télécharger » (25/11/2026) */
+.vignette-envie { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; flex: none; background: #FCE8F0; }
+.encart-app { display: flex; align-items: center; gap: 12px; background: var(--carte); border-radius: 18px; padding: 12px 14px; margin: 8px 0 16px; }
+.encart-app .icone-petite { width: 44px; height: 44px; border-radius: 10px; flex: none; }
+.encart-app .grand { flex: 1; }
+.encart-app small { display: block; color: var(--second); font-size: 12px; margin-top: 2px; }
+.bouton.petit { width: auto; padding: 9px 16px; margin: 0; font-size: 14px; white-space: nowrap; }

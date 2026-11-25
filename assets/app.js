@@ -4,6 +4,8 @@
 (function () {
   "use strict";
   var URL_SB = "https://xkmajbnxjqtljuxilamv.supabase.co";
+  // Où mène « Télécharger » : la bêta (liste d'attente) tant que l'app n'est pas sur l'App Store
+  var LIEN_APP = "/#liste-attente";
   var CLE = "sb_publishable_teDTd-7udGcPVmTcItmJ6g_5Im3VTQj";
   var sb = window.supabase.createClient(URL_SB, CLE, { auth: { persistSession: true, autoRefreshToken: true } });
   var MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
@@ -628,9 +630,18 @@
 
   function listeEnvies(envies, resas, uid, recharger, gid) {
     var liste = el("div", "liste");
+    var avecPhotos = envies.some(function (w) { return !!w.thumb; });
     envies.forEach(function (w) {
       var r = resas.filter(function (x) { return x.wish_id === w.id; })[0];
       var l = el("div", "ligne");
+      // La photo de l'envie (25/11/2026, correctif « mets les photos sur le site ») : celle de l'app, sinon rien
+      if (w.thumb) {
+        var img = el("img", "vignette-envie"); img.alt = ""; img.loading = "lazy";
+        img.src = "data:image/jpeg;base64," + w.thumb;
+        l.appendChild(img);
+      } else if (avecPhotos) {
+        l.appendChild(el("div", "vignette-envie"));   // même alignement que les envies avec photo
+      }
       var t = el("div", "grand"); var titre = el(w.url ? "a" : "span", null, w.title);
       if (w.url) { titre.href = w.url; titre.target = "_blank"; titre.rel = "noopener"; titre.style.color = "inherit"; }
       t.appendChild(titre);
@@ -701,13 +712,27 @@
     if (r.error) return pasValable(zone);
     var proprio = r.data;
     var p = (await sb.from("profiles").select("first_name,last_name").eq("id", proprio).single()).data || {};
-    var liste = (await sb.from("wishes").select("id,title,url,price_cents").eq("owner_id", proprio).order("created_at", { ascending: false })).data || [];
+    var liste = (await sb.from("wishes").select("id,title,url,price_cents,thumb").eq("owner_id", proprio).order("created_at", { ascending: false })).data || [];
     var resas = liste.length ? (await sb.rpc("wish_takes", { p_wishes: liste.map(function (w) { return w.id; }) })).data || [] : [];
     vide(zone);
     zone.appendChild(el("h1", null, "Les envies de " + (p.first_name || "votre proche")));
     zone.appendChild(el("p", "sous", "« Je le prends » réserve une envie pour les autres. " + (p.first_name || "La personne") + " ne voit jamais ce qui est pris."));
     if (liste.length) zone.appendChild(listeEnvies(liste, resas, uid, envies));
     else zone.appendChild(el("p", "note", "Pas encore d'envie : revenez plus tard, la liste se met à jour toute seule."));
+    zone.appendChild(encartApp());
+  }
+
+  // « Télécharger Mes Proches » (25/11/2026) : sous une liste d'envies ouverte sans l'app
+  function encartApp() {
+    var c = el("div", "encart-app");
+    c.appendChild(Object.assign(el("img", "icone-petite"), { src: "/assets/icone.png", alt: "" }));
+    var t = el("div", "grand");
+    t.appendChild(el("b", null, "Mes Proches"));
+    t.appendChild(el("small", null, "Les anniversaires, les fêtes et les envies de ceux qui comptent. Sur iPhone, bientôt sur Android."));
+    c.appendChild(t);
+    var b = Object.assign(el("a", "bouton petit", "Télécharger"), { href: LIEN_APP });
+    c.appendChild(b);
+    return c;
   }
 
   // « Philippine aimerait voir votre liste d'envies » (10/11/2026, maquette demande-envies validée) :
