@@ -717,7 +717,7 @@
     var a = await sb.rpc("open_wishes", { p_token: token });
     if (a.error) return null;
     var p = (await sb.from("profiles").select("first_name").eq("id", a.data).single()).data || {};
-    return { proprio: a.data, prenom: p.first_name, etat: "open" };
+    return { proprio: a.data, prenom: p.first_name, etat: "open", ancien: true };   // pas encore de rappel par e-mail
   }
 
   function rappeler(proprio) { sb.functions.invoke("rappel-envies", { body: { owner: proprio } }).catch(function () {}); }
@@ -747,10 +747,12 @@
     vide(zone);
     zone.appendChild(el("h1", null, "Les envies de " + prenom));
     zone.appendChild(el("p", "sous", "« Je le prends » réserve une envie pour les autres. " + (p.prenom || "La personne") + " ne voit jamais ce qui est pris."));
-    if (liste.length) zone.appendChild(listeEnvies(liste, resas, moi.id, function () { if (moi.email) rappeler(p.proprio); envies(); }, null, true));
+    if (liste.length) zone.appendChild(listeEnvies(liste, resas, moi.id, function () { if (moi.email && !p.ancien) rappeler(p.proprio); envies(); }, null, true));
     else zone.appendChild(el("p", "note", "Pas encore d'envie : revenez plus tard, la liste se met à jour toute seule."));
     // Le rappel par e-mail (choix « A par défaut, B en option ») : proposé après une première envie prise
-    if (miennes && moi.email) {
+    if (p.ancien) {
+      // le rappel par e-mail arrive avec le serveur des deux portes
+    } else if (miennes && moi.email) {
       var fait = el("div", "liste"), lf = el("div", "ligne"), tf = el("div", "grand");
       tf.appendChild(el("b", null, "Rappel envoyé")); tf.appendChild(el("small", null, moi.email));
       lf.appendChild(tf); fait.appendChild(lf); zone.appendChild(fait);
