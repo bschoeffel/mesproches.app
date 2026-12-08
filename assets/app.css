@@ -158,3 +158,6 @@ main.app h1 { font-size: 36px; line-height: 1.1; }
 .encart-app .grand { flex: 1; }
 .encart-app small { display: block; color: var(--second); font-size: 12px; margin-top: 2px; }
 .bouton.petit { width: auto; padding: 9px 16px; margin: 0; font-size: 14px; white-space: nowrap; }
+.vignette-envie.sans { display: grid; place-items: center; }
+.vignette-envie.sans::before { content: ""; width: 26px; height: 26px; background: var(--rose); -webkit-mask: url(/assets/envies.png) center / contain no-repeat; mask: url(/assets/envies.png) center / contain no-repeat; }
+@media (prefers-color-scheme: dark) { .vignette-envie.sans { background: #3a1f2b; } }
