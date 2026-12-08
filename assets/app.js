@@ -720,6 +720,9 @@
     return { proprio: a.data, prenom: p.first_name, etat: "open", ancien: true };   // pas encore de rappel par e-mail
   }
 
+  // Le logo de Mes Proches en tête des pages d'envies (08/12/2026, demandé par Benoît)
+  function logo() { return Object.assign(el("img", "logo-page"), { src: "/assets/icone.png", alt: "Mes Proches" }); }
+
   function rappeler(proprio) { sb.functions.invoke("rappel-envies", { body: { owner: proprio } }).catch(function () {}); }
 
   async function envies() {
@@ -732,6 +735,7 @@
     if (p.etat === "closed") {
       vide(zone);
       var c = el("div", "centre");
+      c.appendChild(Object.assign(el("img", "icone"), { src: "/assets/icone.png", alt: "Mes Proches" }));
       c.appendChild(el("h1", null, "Cette liste n'est pas ouverte"));
       c.appendChild(el("p", "sous", (p.prenom || "Votre proche") + " choisit qui voit ses envies."));
       var d = Object.assign(el("a", "bouton bouton-sombre", "Demander l'accès"), { href: LIEN_APP });
@@ -745,6 +749,7 @@
     var resas = liste.length ? (await sb.rpc("wish_takes", { p_wishes: liste.map(function (w) { return w.id; }) })).data || [] : [];
     var miennes = resas.filter(function (r) { return r.reserved_by === moi.id; }).length;
     vide(zone);
+    zone.appendChild(logo());
     zone.appendChild(el("h1", null, "Les envies de " + prenom));
     zone.appendChild(el("p", "sous", "« Je le prends » réserve une envie pour les autres. " + (p.prenom || "La personne") + " ne voit jamais ce qui est pris."));
     if (liste.length) zone.appendChild(listeEnvies(liste, resas, moi.id, function () { if (moi.email && !p.ancien) rappeler(p.proprio); envies(); }, null, true));
@@ -771,6 +776,7 @@
   // L'adresse puis le code, sur une seule page, comme dans l'app. C'est le même compte que dans l'app.
   function monEmail(zone, token, proprio) {
     vide(zone);
+    zone.appendChild(logo());
     zone.appendChild(el("h1", null, "Votre e-mail"));
     var ch = el("div", "champ"), la = el("label", null, "Adresse e-mail"), ad = el("input");
     ad.type = "email"; ad.autocomplete = "email"; ad.inputMode = "email"; ad.id = "adresse"; la.htmlFor = "adresse";
