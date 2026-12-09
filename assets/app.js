@@ -725,59 +725,124 @@
 
   function rappeler(proprio) { sb.functions.invoke("rappel-envies", { body: { owner: proprio } }).catch(function () {}); }
 
+  // ── Le compte sur le site et « Mes listes » (09/12/2026, planche validée) ──
+  // Celui qui passe par un lien peut créer un compte (adresse, code, prénom, nom) pour retrouver toutes les listes
+  // que ses proches lui ont ouvertes. Il reste un visiteur du lien tant que le proche n'a pas accepté sa demande.
+
+  // Ouvrir une liste par son propriétaire, depuis « Mes listes » ou l'e-mail (sans le lien)
+  async function porteDe(proprio) {
+    var r = await sb.rpc("wish_list_door", { p_owner: proprio });
+    if (r.error) throw r.error;
+    var d = r.data && r.data[0];
+    return d ? { proprio: d.owner_id, prenom: d.first_name, etat: d.state, demande: d.asked } : null;
+  }
+
+  async function monNom(uid) {
+    var p = (await sb.from("profiles").select("first_name,last_name").eq("id", uid).maybeSingle()).data || {};
+    return ((p.first_name || "") + " " + (p.last_name || "")).trim();
+  }
+
+  // « Demander l'accès » depuis le site : la demande arrive chez le proche, dans « Qui voit mes envies »
+  async function demander(proprio) {
+    var uid = (await sb.auth.getUser()).data.user.id;
+    var r = await sb.from("wish_requests").upsert({ requester_id: uid, target_id: proprio, created_at: new Date().toISOString() }, { onConflict: "requester_id,target_id" });
+    if (r.error) return false;
+    sb.functions.invoke("notifier", { body: { event: "wish_request", profile: proprio } }).catch(function () {});
+    return true;
+  }
+
+  function bloc(titre, phrase) {
+    var b = el("div", "liste"), l = el("div", "ligne"), t = el("div", "grand");
+    t.appendChild(el("b", null, titre));
+    if (phrase) t.appendChild(el("small", null, phrase));
+    l.appendChild(t); b.appendChild(l);
+    return b;
+  }
+  function ligneRose(b, texte, action) {
+    var l = el("div", "ligne"), bt = el("button", "lien-rose", texte); bt.type = "button"; bt.onclick = action;
+    l.appendChild(bt); b.appendChild(l);
+    return bt;
+  }
+
   async function envies() {
-    var token = parametre("t"), zone = $("app");
-    if (!token || !/^[0-9a-f]{24}$/.test(token)) return pasValable(zone);
+    var token = parametre("t"), proprio = parametre("o"), zone = $("app");
+    var parLien = !!token && /^[0-9a-f]{24}$/.test(token);
+    var parProprio = !parLien && !!proprio && /^[0-9a-f-]{36}$/i.test(proprio);
+    if (!parLien && !parProprio) return pasValable(zone);
     var moi, p;
-    try { moi = await session(); p = await porte(token); } catch (e) { return panne(zone); }
+    try { moi = await session(); p = parLien ? await porte(token) : await porteDe(proprio); } catch (e) { return panne(zone); }
+    // Depuis l'e-mail, sur un appareil où l'on n'est pas connecté : on passe par « Mes listes »
+    if (!p && parProprio) { location.href = "/listes/"; return; }
     if (!p) return pasValable(zone);
-    var prenom = p.prenom || "votre proche";
+    var prenom = p.prenom || "votre proche", Prenom = p.prenom || "Votre proche";
+    var compte = !!moi.email && !p.ancien;
+    if (compte && p.demande === undefined && p.etat !== "mine" && p.etat !== "person") {
+      p.demande = ((await sb.from("wish_requests").select("target_id").eq("requester_id", moi.id).eq("target_id", p.proprio)).data || []).length > 0;
+    }
+    function revenir() { envies(); }
     if (p.etat === "closed") {
       vide(zone);
       var c = el("div", "centre");
       c.appendChild(Object.assign(el("img", "icone"), { src: "/assets/icone.png", alt: "Mes Proches" }));
       c.appendChild(el("h1", null, "Cette liste n'est pas ouverte"));
-      c.appendChild(el("p", "sous", (p.prenom || "Votre proche") + " choisit qui voit ses envies."));
-      var d = Object.assign(el("a", "bouton bouton-sombre", "Demander l'accès"), { href: LIEN_APP });
-      d.style.display = "block";
-      c.appendChild(d);
-      c.appendChild(el("p", "note", "Avec l'app Mes Proches")).style.marginTop = "12px";
+      c.appendChild(el("p", "sous", Prenom + " choisit qui voit ses envies."));
+      if (compte && p.demande) {
+        c.appendChild(el("p", "note", "Demande envoyée. Vous recevrez un e-mail si " + Prenom + " accepte."));
+      } else if (compte) {
+        var dd = el("button", "bouton bouton-sombre", "Demander l'accès"); dd.type = "button"; dd.style.width = "100%";
+        dd.onclick = async function () { dd.disabled = true; await demander(p.proprio); revenir(); };
+        c.appendChild(dd);
+      } else {
+        var d = Object.assign(el("a", "bouton bouton-sombre", "Demander l'accès"), { href: LIEN_APP });
+        d.style.display = "block";
+        c.appendChild(d);
+        c.appendChild(el("p", "note", "Avec l'app Mes Proches")).style.marginTop = "12px";
+      }
+      if (compte) c.appendChild(el("p", "centre")).appendChild(Object.assign(el("a", "lien-rose", "Voir mes listes"), { href: "/listes/" }));
       zone.appendChild(c);
       return;
     }
-    var liste = (await sb.from("wishes").select("id,title,url,price_cents,thumb").eq("owner_id", p.proprio).is("child_id", null).order("created_at", { ascending: false })).data || [];
+    var liste = (await sb.from("wishes").select("id,title,url,price_cents,thumb").eq("owner_id", p.proprio).is("child_id", null).is("archived_at", null).order("created_at", { ascending: false })).data || [];
     var resas = liste.length ? (await sb.rpc("wish_takes", { p_wishes: liste.map(function (w) { return w.id; }) })).data || [] : [];
     var miennes = resas.filter(function (r) { return r.reserved_by === moi.id; }).length;
     vide(zone);
     zone.appendChild(logo());
     zone.appendChild(el("h1", null, "Les envies de " + prenom));
     zone.appendChild(el("p", "sous", "« Je le prends » réserve une envie pour les autres. " + (p.prenom || "La personne") + " ne voit jamais ce qui est pris."));
-    if (liste.length) zone.appendChild(listeEnvies(liste, resas, moi.id, function () { if (moi.email && !p.ancien) rappeler(p.proprio); envies(); }, null, true));
+    if (liste.length) zone.appendChild(listeEnvies(liste, resas, moi.id, function () { if (compte) rappeler(p.proprio); revenir(); }, null, true));
     else zone.appendChild(el("p", "note", "Pas encore d'envie : revenez plus tard, la liste se met à jour toute seule."));
-    // Le rappel par e-mail (choix « A par défaut, B en option ») : proposé après une première envie prise
     if (p.ancien) {
-      // le rappel par e-mail arrive avec le serveur des deux portes
-    } else if (miennes && moi.email) {
-      var fait = el("div", "liste"), lf = el("div", "ligne"), tf = el("div", "grand");
-      tf.appendChild(el("b", null, "Rappel envoyé")); tf.appendChild(el("small", null, moi.email));
-      lf.appendChild(tf); fait.appendChild(lf); zone.appendChild(fait);
+      // le compte arrive avec le serveur des deux portes
+    } else if (compte) {
+      // Visiteur du lien : il peut demander à garder la liste (entrer dans les personnes du proche)
+      if (p.etat === "open" && p.demande) {
+        zone.appendChild(bloc("Demande envoyée", "Vous recevrez un e-mail si " + Prenom + " accepte. D'ici là, vous voyez sa liste tant que son lien est ouvert."));
+      } else if (p.etat === "open") {
+        var g = bloc("Garder cette liste", "Demandez l'accès à " + Prenom + " : vous la verrez même si son lien est fermé.");
+        var bd = ligneRose(g, "Demander l'accès", async function () { bd.disabled = true; await demander(p.proprio); revenir(); });
+        zone.appendChild(g);
+      }
+      var nom = await monNom(moi.id);
+      var cb = bloc(nom || moi.email, nom ? moi.email : null);
+      var lv = el("div", "ligne"); lv.appendChild(Object.assign(el("a", "lien-rose", "Voir mes listes"), { href: "/listes/" })); cb.appendChild(lv);
+      zone.appendChild(cb);
     } else if (miennes) {
-      var enc = el("div", "liste"), l1 = el("div", "ligne"), t1 = el("div", "grand");
-      t1.appendChild(el("b", null, "Recevoir un rappel par e-mail"));
-      t1.appendChild(el("small", null, "Pour retrouver ce que vous prenez, sur tous vos appareils."));
-      l1.appendChild(t1); enc.appendChild(l1);
-      var l2 = el("div", "ligne"), b = el("button", "lien-rose", "Continuer avec un e-mail"); b.type = "button";
-      b.onclick = function () { monEmail(zone, token, p.proprio); };
-      l2.appendChild(b); enc.appendChild(l2); zone.appendChild(enc);
+      var enc = bloc("Créez votre compte", "Pour retrouver les envies de " + prenom + " quand vous voulez, et ce que vous prenez.");
+      ligneRose(enc, "Créer mon compte", function () {
+        monCompte(zone, { prenom: Prenom, repasser: function () { return parLien ? porte(token) : porteDe(proprio); }, apres: function () { rappeler(p.proprio); revenir(); }, annuler: revenir });
+      });
+      zone.appendChild(enc);
     }
     zone.appendChild(encartApp());
   }
 
   // L'adresse puis le code, sur une seule page, comme dans l'app. C'est le même compte que dans l'app.
-  function monEmail(zone, token, proprio) {
+  // o.connexion : se reconnecter à « Mes listes » (aucun compte n'est créé) ; sinon on crée ou on retrouve le compte.
+  function monCompte(zone, o) {
     vide(zone);
     zone.appendChild(logo());
-    zone.appendChild(el("h1", null, "Votre e-mail"));
+    zone.appendChild(el("h1", null, o.connexion ? "Mes listes" : "Votre compte"));
+    if (o.connexion) zone.appendChild(el("p", "sous", "Retrouvez les envies que vos proches vous ont ouvertes."));
     var ch = el("div", "champ"), la = el("label", null, "Adresse e-mail"), ad = el("input");
     ad.type = "email"; ad.autocomplete = "email"; ad.inputMode = "email"; ad.id = "adresse"; la.htmlFor = "adresse";
     ch.appendChild(la); ch.appendChild(ad); zone.appendChild(ch);
@@ -790,20 +855,29 @@
     suite.appendChild(el("p", "centre")).appendChild(encore);
     zone.appendChild(suite);
     var err = el("p", "erreur"); err.hidden = true; zone.appendChild(err);
-    var ok = el("button", "bouton bouton-sombre", "Continuer"); ok.type = "button"; zone.appendChild(ok);
-    var retour = el("button", "lien-rose", "Annuler"); retour.type = "button"; retour.onclick = function () { envies(); };
-    zone.appendChild(el("p", "centre")).appendChild(retour);
+    var ok = el("button", "bouton bouton-sombre", o.connexion ? "Recevoir un code" : "Continuer"); ok.type = "button"; zone.appendChild(ok);
+    if (o.annuler) {
+      var retour = el("button", "lien-rose", "Annuler"); retour.type = "button"; retour.onclick = o.annuler;
+      zone.appendChild(el("p", "centre")).appendChild(retour);
+    }
     var existant = false;   // l'adresse est déjà celle d'un compte Mes Proches : on s'y connecte
     function dire(t) { err.textContent = t; err.hidden = !t; }
     async function envoyer() {
       var a = ad.value.trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)) { dire("Cette adresse n'a pas l'air complète."); return false; }
       dire("");
-      var r = await sb.auth.updateUser({ email: a });
-      existant = false;
-      if (r.error && (r.error.code === "email_exists" || /already/i.test(r.error.message || ""))) {
+      var r;
+      if (o.connexion) {
         existant = true;
         r = await sb.auth.signInWithOtp({ email: a, options: { shouldCreateUser: false } });
+        if (r.error && r.error.status !== 429) { dire("Aucun compte avec cette adresse. Ouvrez d'abord le lien qu'un proche vous a envoyé."); return false; }
+      } else {
+        r = await sb.auth.updateUser({ email: a });
+        existant = false;
+        if (r.error && (r.error.code === "email_exists" || /already/i.test(r.error.message || ""))) {
+          existant = true;
+          r = await sb.auth.signInWithOtp({ email: a, options: { shouldCreateUser: false } });
+        }
       }
       if (r.error) { dire(r.error.status === 429 ? "Attendez une minute avant de redemander un code." : "Le code n'a pas pu partir. Réessayez."); return false; }
       return true;
@@ -812,35 +886,100 @@
     ok.onclick = async function () {
       ok.disabled = true;
       if (suite.hidden) {
-        if (await envoyer()) { suite.hidden = false; ad.readOnly = true; co.focus(); }
+        if (await envoyer()) { suite.hidden = false; ad.readOnly = true; ok.textContent = "Continuer"; co.focus(); }
         ok.disabled = false; return;
       }
       var a = ad.value.trim().toLowerCase(), code = co.value.replace(/\D/g, "");
       if (code.length !== 6) { dire("Le code a 6 chiffres."); ok.disabled = false; return; }
       // Compte déjà existant : ce que j'ai pris dans ce navigateur le suit
-      var prises = [];
-      if (existant) {
-        var uid = (await sb.auth.getUser()).data.user.id;
-        prises = ((await sb.from("wish_reservations").select("wish_id").eq("reserved_by", uid)).data || []).map(function (x) { return x.wish_id; });
+      var prises = [], avant = null;
+      if (existant && !o.connexion) {
+        avant = (await sb.auth.getSession()).data.session;
+        prises = avant ? ((await sb.from("wish_reservations").select("wish_id").eq("reserved_by", avant.user.id)).data || []).map(function (x) { return x.wish_id; }) : [];
       }
-      var avant = existant ? (await sb.auth.getSession()).data.session : null;
       var v = await sb.auth.verifyOtp({ email: a, token: code, type: existant ? "email" : "email_change" });
       if (v.error) { dire("Ce code n'est pas le bon, ou il a expiré."); ok.disabled = false; return; }
-      if (existant && prises.length && avant) {
+      if (existant && o.repasser) await o.repasser();   // le compte retrouvé passe la porte à son tour
+      if (prises.length && avant) {
         var nouveau = (await sb.auth.getSession()).data.session;
-        await porte(token);   // le compte retrouvé passe la porte à son tour
         // l'ancien compte discret rend ses envies, le compte retrouvé les reprend
         var ancien = window.supabase.createClient(URL_SB, CLE, { auth: { persistSession: false, autoRefreshToken: false },
           global: { headers: { Authorization: "Bearer " + avant.access_token } } });
         await ancien.from("wish_reservations").delete().eq("reserved_by", avant.user.id).in("wish_id", prises);
         await sb.from("wish_reservations").insert(prises.map(function (w) { return { wish_id: w, reserved_by: nouveau.user.id }; }));
-      } else if (existant) {
-        await porte(token);
       }
-      rappeler(proprio);
-      envies();
+      // Le prénom et le nom, une seule fois : sans eux, une demande d'accès arriverait sans nom
+      var uid = (await sb.auth.getUser()).data.user.id;
+      if (!o.connexion && !(await monNom(uid))) return monNomPage(zone, uid, o);
+      o.apres();
     };
     ad.focus();
+  }
+
+  function monNomPage(zone, uid, o) {
+    vide(zone);
+    zone.appendChild(logo());
+    zone.appendChild(el("h1", null, "Votre nom"));
+    zone.appendChild(el("p", "sous", "Pour que " + (o.prenom || "votre proche") + " sache qui vous êtes si vous lui demandez l'accès."));
+    function champ(id, titre, auto) {
+      var ch = el("div", "champ"), la = el("label", null, titre), i = el("input");
+      i.type = "text"; i.autocomplete = auto; i.id = id; i.maxLength = 40; la.htmlFor = id;
+      ch.appendChild(la); ch.appendChild(i); zone.appendChild(ch);
+      return i;
+    }
+    var pr = champ("prenom", "Prénom", "given-name"), no = champ("nom", "Nom", "family-name");
+    var err = el("p", "erreur"); err.hidden = true; zone.appendChild(err);
+    var ok = el("button", "bouton bouton-sombre", "Continuer"); ok.type = "button"; zone.appendChild(ok);
+    ok.onclick = async function () {
+      var p = pr.value.trim(), n = no.value.trim();
+      if (!p || !n) { err.textContent = "Indiquez votre prénom et votre nom."; err.hidden = false; return; }
+      ok.disabled = true;
+      var r = await sb.from("profiles").update({ first_name: p, last_name: n }).eq("id", uid);
+      if (r.error) { err.textContent = "L'enregistrement n'a pas marché. Réessayez."; err.hidden = false; ok.disabled = false; return; }
+      o.apres();
+    };
+    pr.oninput = no.oninput = function () { err.hidden = true; };
+    pr.focus();
+  }
+
+  // « Mes listes » : toutes les listes que la personne peut voir, de A à Z. Une liste refermée reste affichée.
+  async function listes() {
+    var zone = $("app"), moi;
+    try { moi = await session(); } catch (e) { return panne(zone); }
+    if (!moi.email) return monCompte(zone, { connexion: true, apres: listes });
+    var r = await sb.rpc("my_wish_lists");
+    if (r.error) return panne(zone);
+    var rows = (r.data || []).slice().sort(function (a, b) { return (a.first_name || "").localeCompare(b.first_name || "", "fr", { sensitivity: "base" }); });
+    vide(zone);
+    zone.appendChild(logo());
+    zone.appendChild(el("h1", null, "Mes listes"));
+    zone.appendChild(el("p", "sous", "Les envies que vos proches vous ont ouvertes."));
+    if (!rows.length) zone.appendChild(el("p", "note", "Aucune liste pour l'instant. Ouvrez le lien qu'un proche vous a envoyé : sa liste s'ajoutera ici."));
+    else {
+      var bloc0 = el("div", "liste");
+      rows.forEach(function (x) {
+        var prenom = x.first_name || "Un proche", ferme = x.state === "closed";
+        var l = el(ferme ? "div" : "a", "ligne ligne-liste"), t = el("div", "grand");
+        if (!ferme) l.href = "/envies/#o=" + x.owner_id;
+        l.appendChild(el("span", "pastille", prenom.charAt(0).toUpperCase()));
+        t.appendChild(el("b", null, prenom));
+        t.appendChild(el("small", null, ferme ? "Cette liste n'est plus ouverte"
+          : (x.wishes === 1 ? "1 envie" : x.wishes + " envies") + (x.mine ? " · vous en prenez " + x.mine : "")));
+        l.appendChild(t);
+        if (ferme && x.asked) l.appendChild(el("span", "pris", "Demande envoyée"));
+        else if (ferme) {
+          var b = el("button", "lien-rose", "Demander l'accès"); b.type = "button";
+          b.onclick = async function () { b.disabled = true; await demander(x.owner_id); listes(); };
+          l.appendChild(b);
+        }
+        bloc0.appendChild(l);
+      });
+      zone.appendChild(bloc0);
+    }
+    zone.appendChild(el("p", "note", "Connecté avec " + moi.email));
+    var dec = el("button", "lien-rose", "Me déconnecter"); dec.type = "button";
+    dec.onclick = async function () { dec.disabled = true; await sb.auth.signOut(); listes(); };
+    zone.appendChild(el("p", "centre")).appendChild(dec);
   }
 
   // « Télécharger Mes Proches » (25/11/2026) : sous une liste d'envies ouverte sans l'app
@@ -879,6 +1018,9 @@
     zone.appendChild(c);
   }
 
-  window.MesProches = { rejoindre: rejoindre, groupes: groupes, envies: envies, demande: demande };
-  window.addEventListener("hashchange", function () { if (document.body.dataset.page === "groupes") groupes(); });
+  window.MesProches = { rejoindre: rejoindre, groupes: groupes, envies: envies, demande: demande, listes: listes };
+  window.addEventListener("hashchange", function () {
+    if (document.body.dataset.page === "groupes") groupes();
+    if (document.body.dataset.page === "envies") envies();   // d'une liste à l'autre, depuis « Mes listes »
+  });
 })();
