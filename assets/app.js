@@ -947,6 +947,10 @@
     var zone = $("app"), moi;
     try { moi = await session(); } catch (e) { return panne(zone); }
     if (!moi.email) return monCompte(zone, { connexion: true, apres: listes });
+    // Le bouton de l'e-mail « vous a ouvert sa liste » arrive ici avec #o=<propriétaire> : un lien direct vers
+    // /envies/ ouvrirait l'app sur un téléphone qui l'a, et l'app ne connaît pas le compte du site (09/12/2026).
+    var vers = parametre("o");
+    if (vers && /^[0-9a-f-]{36}$/i.test(vers)) { location.replace("/envies/#o=" + vers); return; }
     var r = await sb.rpc("my_wish_lists");
     if (r.error) return panne(zone);
     var rows = (r.data || []).slice().sort(function (a, b) { return (a.first_name || "").localeCompare(b.first_name || "", "fr", { sensitivity: "base" }); });
